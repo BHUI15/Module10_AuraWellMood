@@ -1,0 +1,7 @@
+# Lint settings for this repo. The rules are ruff's defaults; the pinned ruff version is in
+# requirements.txt, and CI reads it from there.
+#
+# "Example Solution" (singular) is a worked-answers folder from an earlier module, which your
+# repo may still hold. It is not part of this workshop, and linting it turns CI red on code nobody
+# here is changing. This workshop's own "Example Solutions" folder is still linted.
+extend-exclude = ["Example Solution"]

@@ -1,0 +1,8 @@
+# AuraWell promotion ledger. One line per CT gate decision, refusals included, appended by
+# promote_model.py and committed by ct.yaml. It is written and never read: the gate scores
+# the model that is serving, at decision time, and takes nothing from this file.
+#
+# <utc>  <verdict>  <version>  candidate_r2=  incumbent_r2=  margin=  alias=  run=
+#
+# A refusal's reason is in the numbers: a margin under 0.01 is the noise floor, a candidate_r2
+# under 0.05 is the absolute floor. Everything below this line was written by a CT run.

@@ -1,0 +1,35 @@
+# MLflow tracking store + run artifacts are REGENERATED on every training run
+# (locally or on the CT runner), so they are never committed. The gate keeps no score
+# file: it scores the serving model itself, so there is no bookkeeping to keep in step.
+# The version-controlled model artifact is mlflow-dockerfile/model_dir. It is deliberately
+# NOT ignored, and it now earns its place twice: it is the model CD builds the serving image
+# from, AND the incumbent the gate scores on the next CT run — the runner's registry is
+# thrown away with the job, so the repo is the only place a serving model survives.
+# CT commits it back on every promotion, which is why `git log` on it reads as the
+# promotion history.
+mlflow.db
+mlruns/
+
+# The gate's receipt: the version, score and time CT stamps onto the image it is about to
+# build. Ignored on purpose. It is a hand-off from one step to the next within a single run,
+# and a copy of it left in the repo would be a stored score waiting to be read by mistake.
+# The record that IS kept is mlflow-dockerfile/promotions.log — committed, and never read back.
+promotion_receipt.env
+
+# M07's promotion gate kept its score in this file. M10's gate keeps no score: it scores both
+# models itself on every run. A copy left over from M07 is ignored so it can't be committed back.
+mlflow-dockerfile/served_score.json
+
+# Python noise
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+# Jupyter's autosave copies, written beside every notebook you open in code-server.
+.ipynb_checkpoints/
+# A local virtual environment, if you made one off the VM: hundreds of megabytes of installed
+# packages. uv and Python 3.13's venv put their own ignore file inside it, but older tools don't.
+.venv/
+
+# OS noise
+.DS_Store

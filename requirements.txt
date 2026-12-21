@@ -1,0 +1,29 @@
+# Pinned so the CT training environment reproduces the environment the serving image
+# (mlflow-dockerfile/Dockerfile) runs — no train/serve skew. numpy, pandas, scipy,
+# cloudpickle and pyarrow match the model artifact's own requirements.txt.
+mlflow==3.15.1
+pandas==2.3.3
+numpy==2.4.4
+scikit-learn==1.8.0
+scipy==1.17.1
+cloudpickle==3.1.2
+pyarrow==23.0.1
+# M10 data-quality gate (Workshop 10.1 / A3): Pandera guards the training BATCH; pydantic
+# guards a single incoming RECORD (the same tool as the M07 coach schema).
+pandera==0.32.1
+pydantic==2.13.4
+# M10 drift monitoring (Workshop 10.2 / A1-A2): Evidently compares an incoming batch against a
+# reference snapshot. Pandera above answers "is this batch well-formed?"; Evidently answers the
+# question Pandera structurally cannot — "is it still like the data we trained on?"
+evidently==0.7.21
+# M10 Wellness Coach agent: Pydantic AI drives the shared vLLM tier through its
+# OpenAI-compatible endpoint (the `openai` client), traced via mlflow.openai.autolog().
+# Co-resolved clean with the mlflow/pydantic pins above and verified against mlflow 3.15.1.
+pydantic-ai-slim[openai]==2.17.0
+openai==2.48.0
+pytest==8.3.4
+pytest-cov==7.1.0
+ruff==0.15.20
+streamlit==1.59.0
+requests==2.33.1
+requests-mock==1.12.1

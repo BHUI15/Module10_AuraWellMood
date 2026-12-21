@@ -1,0 +1,229 @@
+name: CT Workflow - Retrain, Gate, and Deliver (A3 data-quality gate)
+
+# Continuous Training. CI (ci.yaml) runs on every push to prove the CODE is correct;
+# CT runs on a schedule / on demand to prove the MODEL is still accurate as the world
+# changes. It retrains, then runs a promotion GATE that decides whether the new model
+# is good enough to ship — retraining is automatic, shipping is not.
+#
+# Builds on M07: there CT stopped at the gate's verdict and you triggered CD by hand. Here
+# the two halves are joined — a model that passes the gate is packaged and pushed as an
+# image in the same run. What connects them is the ALIAS: the gate assigns it, the export
+# reads it, the image is tagged with it. One string, one release.
+on:
+  workflow_dispatch:
+    inputs:
+      promotion_alias:
+        # `type: choice` renders as a dropdown on the "Run workflow" form. The value reaches
+        # the job as $PROMOTION_ALIAS and becomes the image tag.
+        description: "Where a passing model gets promoted to"
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+        required: true
+  schedule:
+    - cron: '0 3 * * 1'       # ...and automatically every Monday at 03:00 UTC
+
+jobs:
+  ct:
+    runs-on: learnerXXXX  # your lab runner — replace XXXX with your number
+    env:
+      # No external MLflow server in the lab — tracking lives in this SQLite file,
+      # recreated fresh on the runner each run.
+      MLFLOW_TRACKING_URI: sqlite:///mlflow.db
+
+      # The alias a passing model is promoted to, read by BOTH promote_model.py and
+      # export_model.py. A scheduled run carries no inputs at all, so it falls back to
+      # `staging` — an unattended retrain should never publish straight to production.
+      PROMOTION_ALIAS: ${{ github.event.inputs.promotion_alias || 'staging' }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+        with:
+          # Full history, because this job pushes a commit back at the end. The default
+          # checkout is a shallow clone (one commit deep), and a push from a shallow clone
+          # can be refused with "shallow update not allowed".
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      # THE DATA GATE (A3): validate the incoming batch before it can train anything.
+      # A1's gate stops a bad MODEL reaching users; this one stops a bad BATCH reaching
+      # training. It runs first on purpose — a non-zero exit fails the job, so every step
+      # below it is skipped and the bad data never produces a model, let alone promotes one.
+      # Swap the path to a faulty batch to watch it block the pipeline.
+      - name: Validate incoming data quality
+        run: python src/data_validation.py Data/smart_watch_telemetry.csv
+
+      - name: Retrain the model
+        run: python run_experiment.py
+
+      - name: Evaluate and gate (promote only if better)
+        id: gate
+        # The gate loads the model serving users (@production), scores it and the candidate
+        # on the same frozen holdout, and EXITS NON-ZERO unless the candidate wins by more
+        # than the holdout's noise. A refusal turns the run red and assigns no alias, so
+        # every step below is skipped — a rejected model has no route into the serving image.
+        #
+        # On this runner the tracking store is built fresh for the job, so @production does not
+        # exist here. The gate falls back to the model committed in mlflow-dockerfile/model_dir,
+        # which the last promotion put there — see the commit step below.
+        #
+        # A pass leaves promotion_receipt.env behind: the version, the score and the time, as
+        # `key=value` lines. Appending it to $GITHUB_OUTPUT is the same mechanism the "Image
+        # reference" step uses, and it is what lets the build stamp those values onto the image.
+        # The receipt travels one way only — the gate writes it, this step forwards it, and
+        # nothing ever hands it back to the gate.
+        run: |
+          python promote_model.py
+          cat promotion_receipt.env >> "$GITHUB_OUTPUT"
+
+      - name: Package the promoted model for delivery
+        # Copies whatever `@$PROMOTION_ALIAS` now points at into mlflow-dockerfile/model_dir,
+        # the directory the serving Dockerfile copies. This is the hand-off from CT to CD.
+        run: python export_model.py
+
+      - name: Image reference
+        id: img
+        # The container registry lives on the same host as Gitea itself — and that host differs
+        # per cohort instance (ct-gitea.labs.decoded.com, gitea.labs.decoded.com, ...), so read it
+        # from the runner instead of hardcoding it. GITHUB_SERVER_URL is what the runner was
+        # registered against, which is by definition the right one.
+        # Result: <registry>/<owner>/<repo>/aurawell-mood-regressor, lowercased (OCI names must be).
+        run: |
+          reg="${GITHUB_SERVER_URL#*://}"
+          echo "reg=$reg" >> "$GITHUB_OUTPUT"
+          echo "ref=$(echo "$reg/$GITHUB_REPOSITORY/aurawell-mood-regressor" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the registry
+        # Registry credentials are provisioned for you as secrets — you never mint tokens.
+        run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login "${{ steps.img.outputs.reg }}" -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+
+      - name: Set up a clean buildx builder
+        # buildx's docker-container driver runs BuildKit inside a helper container. A builder
+        # left over from an earlier/interrupted run can wedge that container, so booting it
+        # fails with "container state improper". Remove any stale builder and boot a fresh one
+        # so every run starts clean.
+        run: |
+          docker buildx rm ci-builder 2>/dev/null || true
+          docker rm -f buildx_buildkit_ci-builder0 2>/dev/null || true
+          # The builder's cache VOLUME outlives the container, so removing only the container
+          # leaves BuildKit's cache growing run after run on a partition that has ~3 GB spare.
+          docker volume rm buildx_buildkit_ci-builder0_state 2>/dev/null || true
+          docker buildx create --name ci-builder --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+      - name: Build and push the serving image
+        # The image is TAGGED WITH THE ALIAS, so what you pull mirrors what you promoted:
+        # `:staging` for a candidate, `:production` for the model serving AuraWell's users.
+        # (build-image.yaml still owns `:latest` — the standalone path that needs no retrain.)
+        #
+        # The three labels carry the gate's decision into the image itself, so `podman inspect`
+        # on whatever you pulled answers "which model is this, and what did it score?" on the
+        # spot. A tag tells you where a model was sent; these tell you what it is.
+        run: |
+          docker buildx build --builder ci-builder --provenance=false --push \
+            -f mlflow-dockerfile/Dockerfile \
+            -t "${{ steps.img.outputs.ref }}:$PROMOTION_ALIAS" \
+            --label "org.aurawell.model.version=${{ steps.gate.outputs.model_version }}" \
+            --label "org.aurawell.model.test_r2=${{ steps.gate.outputs.test_r2 }}" \
+            --label "org.aurawell.promoted.at=${{ steps.gate.outputs.promoted_at }}" \
+            mlflow-dockerfile
+
+      - name: Commit the promoted model and its ledger line back to the repo
+        # Why write the model into the repo when the image already contains it? Because the
+        # gate has to find something to compare against on the NEXT run. This runner's MLflow
+        # store is created for the job and dies with it, so @production means nothing here —
+        # the repository is the only thing that crosses from one CT run to the next.
+        #
+        # Committing the packaged model makes one artefact do both jobs: it is what CD built
+        # the serving image from, and it is what the next candidate has to beat. They cannot
+        # drift apart, because they are the same directory. `git log mlflow-dockerfile/model_dir`
+        # then reads as AuraWell's promotion history.
+        #
+        # The ledger line the gate wrote goes in the SAME commit, because it describes this
+        # model and this release. One commit, one promotion, both halves of the record.
+        #
+        # It runs late on purpose. Nothing is recorded as promoted until the image it describes
+        # is actually in the registry.
+        #
+        # CREDENTIALS — read this before assuming the login above covers it. `docker login`
+        # needs a token that can write PACKAGES; `git push` needs one that can write the
+        # REPOSITORY. They are separate Gitea scopes, and a package-only token logs in to the
+        # registry happily and then fails the push with a 403. You do not mint tokens — if the
+        # push fails on permissions, ask your facilitator to fix the token's scopes.
+        env:
+          GIT_USER: ${{ secrets.REGISTRY_USER }}
+          GIT_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          git config user.name "CT Workflow"
+          git config user.email "ct-workflow@aurawell.invalid"
+          git add mlflow-dockerfile/model_dir mlflow-dockerfile/promotions.log
+
+          # An empty index makes `git commit` exit 1, which would fail a run that did nothing
+          # wrong. That is rare, because every promotion adds a ledger line, but a re-export
+          # producing identical bytes and no new line is still a non-event, so stop cleanly.
+          if git diff --cached --quiet; then
+            echo "Nothing changed — nothing to commit."
+            exit 0
+          fi
+
+          # [skip ci] says the same thing as ci.yaml's paths-ignore, a second way: this commit
+          # changes no code, so there is nothing for a CI run to prove.
+          git commit -m "CT: promote model to @$PROMOTION_ALIAS (run $GITHUB_RUN_NUMBER) [skip ci]"
+
+          # Same host derivation as the registry steps — never hardcode a cohort's Gitea host.
+          git push "https://$GIT_USER:$GIT_TOKEN@${GITHUB_SERVER_URL#*://}/$GITHUB_REPOSITORY.git" HEAD:main
+
+      - name: Record the decision even if the gate refused
+        # THE REFUSAL PROBLEM, and the one line that solves it. A refusal exits the gate
+        # non-zero, and a failed step skips every step after it — including the commit above.
+        # So the REFUSED line the gate just wrote would never leave the runner, and the ledger
+        # would fill up with nothing but the runs that shipped: precisely the opposite of what
+        # a promotion record is for. `if: always()` runs this step whether the job passed or
+        # failed, and it is the only reason refusals reach the repo at all.
+        #
+        # It stages the LEDGER AND NOTHING ELSE. A model the gate rejected must never be
+        # committed — the next run would then have to beat a model that was never good enough
+        # to serve. The ledger and the model have different rules, so they get different steps.
+        #
+        # On a run that promoted, the step above has already committed this line alongside the
+        # model it describes, so there is nothing staged here and this exits quietly.
+        #
+        # This step succeeding does NOT make a refused run green: the gate's failure has
+        # already decided that. Recording the refusal and failing the run are both correct.
+        #
+        # If a future runner stops honouring `if: always()`, the ledger stops recording
+        # refusals silently, the failure worth watching for.
+        #
+        # A ledger-only commit is covered by ci.yaml's paths-ignore, which lists
+        # promotions.log alongside model_dir for exactly this case. `[skip ci]` below is the
+        # same guard said a second way, as in the step above.
+        if: always()
+        env:
+          GIT_USER: ${{ secrets.REGISTRY_USER }}
+          GIT_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          git config user.name "CT Workflow"
+          git config user.email "ct-workflow@aurawell.invalid"
+          git add mlflow-dockerfile/promotions.log
+
+          if git diff --cached --quiet; then
+            echo "The decision is already in the repo — nothing further to record."
+            exit 0
+          fi
+
+          # Deliberately says nothing about the verdict. The verdict is in the ledger line, and
+          # working it out here would mean reading the file back — the one thing that must not
+          # start happening. See promote_model.py's module docstring for why.
+          git commit -m "CT: record gate decision (run $GITHUB_RUN_NUMBER) [skip ci]"
+          git push "https://$GIT_USER:$GIT_TOKEN@${GITHUB_SERVER_URL#*://}/$GITHUB_REPOSITORY.git" HEAD:main

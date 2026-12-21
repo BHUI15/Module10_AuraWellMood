@@ -1,0 +1,44 @@
+name: CI Workflow - Lint and Test
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      # CT pushes the promoted model back to main so the gate can find it next run. That
+      # commit contains no code, so re-running lint and tests proves nothing — and CI that
+      # triggered a push of its own would loop. The commit also carries `[skip ci]`, which is
+      # the same guard said a second way; either one alone is enough, and neither is free.
+      - 'mlflow-dockerfile/model_dir/**'
+      # A refusal commits the ledger ALONE (the model is not promoted, so it is not
+      # committed), and that commit would otherwise fall outside the filter above.
+      - 'mlflow-dockerfile/promotions.log'
+
+jobs:
+  ci:
+    runs-on: learnerXXXX  # your lab runner: setup puts your learner number here
+    
+    steps:
+    - name: Checkout repo
+      uses: actions/checkout@v6
+       
+    - name: Setup Python
+      uses: actions/setup-python@v6
+      with:
+          python-version: '3.13'
+          cache: 'pip'
+    - name: List files
+      run: ls -a
+
+    - name: Install requirements
+      run: pip install -r requirements.txt
+
+    - name: Lint
+      uses: astral-sh/ruff-action@v4.0.0
+      with:
+        # Lint with the ruff version requirements.txt pins. Left unset, the action installs the newest
+        # release, and a new ruff with wider default rules turns unchanged code red overnight.
+        version-file: requirements.txt
+
+    - name: Run tests
+      run: pytest

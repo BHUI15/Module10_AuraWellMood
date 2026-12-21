@@ -1,0 +1,69 @@
+name: CD Workflow - Build and Push Serving Image
+
+# Continuous Delivery — the "delivery" half of CI/CD. This workflow is
+# PROVIDED for you (you don't author it): read it, then trigger it. It builds the model-
+# serving image ON THE RUNNER and pushes it to the Gitea container registry; on your lab VM
+# you then `podman pull` and run it (Activity A2). Building on the runner (not on your VM) is
+# how teams ship — and it keeps the rootless-podman build quirks off your plate.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        # Which tag to publish. `latest` is the ordinary CD result. The alias names are here
+        # because the seeded images you pull in A2 (`:production`, `:staging`) and Stretch B (`:v2`) were published
+        # through this same path rather than built by hand on a VM, where rootless podman
+        # cannot run MLflow's stock apt-based Dockerfile at all.
+        # `type: choice` renders as a dropdown on the "Run workflow" form, and the value you
+        # choose becomes the image tag in the build step below.
+        description: "Image tag to publish"
+        type: choice
+        options:
+          - latest
+          - production
+          - staging
+          - v2
+        default: latest
+        required: true
+
+jobs:
+  build-and-push:
+    runs-on: learnerXXXX  # your lab runner: setup puts your learner number here
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Image reference
+        id: img
+        # The container registry lives on the same host as Gitea itself — and that host differs
+        # per cohort instance (ct-gitea.labs.decoded.com, gitea.labs.decoded.com, ...), so read it
+        # from the runner instead of hardcoding it. GITHUB_SERVER_URL is what the runner was
+        # registered against, which is by definition the right one.
+        # Result: <registry>/<owner>/<repo>/aurawell-mood-regressor, lowercased (OCI names must be).
+        run: |
+          reg="${GITHUB_SERVER_URL#*://}"
+          echo "reg=$reg" >> "$GITHUB_OUTPUT"
+          echo "ref=$(echo "$reg/$GITHUB_REPOSITORY/aurawell-mood-regressor" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the registry
+        # Registry credentials are provisioned for you as secrets — you never mint tokens.
+        run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login "${{ steps.img.outputs.reg }}" -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+
+      - name: Set up a clean buildx builder
+        # buildx's docker-container driver runs BuildKit inside a helper container. A builder
+        # left over from an earlier/interrupted run can wedge that container, so booting it
+        # fails with "container state improper". Remove any stale builder and boot a fresh one
+        # so every run starts clean.
+        run: |
+          docker buildx rm ci-builder 2>/dev/null || true
+          docker rm -f buildx_buildkit_ci-builder0 2>/dev/null || true
+          # The builder's cache VOLUME outlives the container, so removing only the container
+          # leaves BuildKit's cache growing run after run on a partition that has ~3 GB spare.
+          docker volume rm buildx_buildkit_ci-builder0_state 2>/dev/null || true
+          docker buildx create --name ci-builder --driver docker-container --use
+          docker buildx inspect --bootstrap
+
+      - name: Build and push the serving image
+        # Build from mlflow-dockerfile/ (the Dockerfile + the committed model_dir) and push in
+        # one step. (--provenance=false publishes a plain single-arch image, simplest to pull.)
+        run: docker buildx build --builder ci-builder --provenance=false --push -f mlflow-dockerfile/Dockerfile -t "${{ steps.img.outputs.ref }}:${{ github.event.inputs.tag || 'latest' }}" mlflow-dockerfile
