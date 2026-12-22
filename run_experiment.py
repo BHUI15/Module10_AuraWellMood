@@ -165,9 +165,9 @@ def main():
     param_grid = {
         # Test if dropping sleep hours actually helps the model
         "engineer__drop_sleep_hours": [True, False],
-        "regressor__n_estimators": [10, 50, 100, 200],
+        "regressor__n_estimators": [10, 50, 100, 200, 250],
         "regressor__max_depth": [2, 5, 10, 20, None],
-        "regressor__min_samples_leaf": [1, 4, 8],
+        "regressor__min_samples_leaf": [1, 4, 6, 8],
     }
 
     # Wrap the entire training and evaluation in a single MLFlow run
