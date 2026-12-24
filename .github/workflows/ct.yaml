@@ -8,7 +8,7 @@ name: CT Workflow - Retrain, Gate, and Deliver
 # Builds on M07: there CT stopped at the gate's verdict and you triggered CD by hand. Here
 # the two halves are joined — a model that passes the gate is packaged and pushed as an
 # image in the same run. What connects them is the ALIAS: the gate assigns it, the export
-# reads it, the image is tagged with it. One string, one release.
+# reads it, the image is tagged with it. One string, one release .
 on:
   workflow_dispatch:
     inputs:
@@ -23,11 +23,11 @@ on:
         default: staging
         required: true
   schedule:
-    - cron: '0 3 * * 1'       # ...and automatically every Monday at 03:00 UTC
+    - cron: "0 3 * * 1" # ...and automatically every Monday at 03:00 UTC
 
 jobs:
   ct:
-    runs-on: learnerXXXX  # your lab runner: setup puts your learner number here
+    runs-on: learnerXXXX # your lab runner: setup puts your learner number here
     env:
       # No external MLflow server in the lab — tracking lives in this SQLite file,
       # recreated fresh on the runner each run.
@@ -50,8 +50,8 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: '3.13'
-          cache: 'pip'
+          python-version: "3.13"
+          cache: "pip"
 
       - name: Install requirements
         run: pip install -r requirements.txt

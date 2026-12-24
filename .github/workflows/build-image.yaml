@@ -27,7 +27,7 @@ on:
 
 jobs:
   build-and-push:
-    runs-on: learner4105 # your lab runner: setup puts your learner number here
+    runs-on: ubuntu-latest # your lab runner: setup puts your learner number here
 
     steps:
       - name: Checkout repo
