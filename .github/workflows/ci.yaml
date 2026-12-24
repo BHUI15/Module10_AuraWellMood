@@ -16,7 +16,7 @@ on:
 
 jobs:
   ci:
-    runs-on: learnerXXXX  # your lab runner: setup puts your learner number here
+    runs-on: ubuntu-latest
     
     steps:
     - name: Checkout repo
