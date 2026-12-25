@@ -1,4 +1,4 @@
-artifact_path: model
+artifact_path: file:C:/Users/hbcbo/Desktop/AI_L6_Apprenticeship/10.1/Learner Resources/mlruns/1/models/m-dcff3b5940e5420b81261e176e555f39/artifacts
 flavors:
   python_function:
     code: code
@@ -8,7 +8,7 @@ flavors:
     loader_module: mlflow.sklearn
     model_path: model.pkl
     predict_fn: predict
-    python_version: 3.13.12
+    python_version: 3.13.14
   sklearn:
     code: code
     pickled_model: model.pkl
@@ -16,9 +16,9 @@ flavors:
     sklearn_version: 1.8.0
     skops_trusted_types: null
 mlflow_version: 3.15.1
-model_id: m-7e7f444ccb264cd5a53728d9ab531fd2
-model_size_bytes: 1157640
-model_uuid: m-7e7f444ccb264cd5a53728d9ab531fd2
+model_id: m-dcff3b5940e5420b81261e176e555f39
+model_size_bytes: 196331
+model_uuid: m-dcff3b5940e5420b81261e176e555f39
 prompts: null
-run_id: aae4d15f7ef7418c80115810aecccaa6
-utc_time_created: '2026-09-21 14:21:41.595251'
+run_id: ef5098af72634cf18a3e76a206ded767
+utc_time_created: '2026-12-24 12:03:39.300312'

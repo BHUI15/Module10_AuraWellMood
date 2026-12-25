@@ -165,15 +165,15 @@ def main():
     param_grid = {
         # Test if dropping sleep hours actually helps the model
         "engineer__drop_sleep_hours": [True, False],
-        "regressor__n_estimators": [10, 50, 100, 200, 250],
-        "regressor__max_depth": [2, 5, 10, 20, None],
-        "regressor__min_samples_leaf": [1, 4, 6, 8],
+        "regressor__n_estimators": [50, 100, 200, 250, 300],  
+        "regressor__max_depth": [2, 4, 5, 6, 7, None],
+        "regressor__min_samples_leaf": [1, 3, 4, 5, 6],
     }
 
     # Wrap the entire training and evaluation in a single MLFlow run
     with mlflow.start_run(run_name="RandomForest_Optimization"):
         print("Training robust OO pipeline with MLFlow Tracking...")
-        grid_search = GridSearchCV(pipeline, param_grid, cv=3, scoring="r2", n_jobs=-1)
+        grid_search = GridSearchCV(pipeline, param_grid, cv=5, scoring="r2", n_jobs=-1)
         grid_search.fit(X_train, y_train)
 
         best_model = grid_search.best_estimator_

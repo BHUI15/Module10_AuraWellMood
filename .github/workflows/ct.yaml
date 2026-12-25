@@ -1,4 +1,4 @@
-name: CT Workflow - Retrain, Gate, and Deliver
+name: CT Workflow - Retrain, Gate, and Deliver (A3 data-quality gate)
 
 # Continuous Training. CI (ci.yaml) runs on every push to prove the CODE is correct;
 # CT runs on a schedule / on demand to prove the MODEL is still accurate as the world
@@ -8,7 +8,7 @@ name: CT Workflow - Retrain, Gate, and Deliver
 # Builds on M07: there CT stopped at the gate's verdict and you triggered CD by hand. Here
 # the two halves are joined — a model that passes the gate is packaged and pushed as an
 # image in the same run. What connects them is the ALIAS: the gate assigns it, the export
-# reads it, the image is tagged with it. One string, one release .
+# reads it, the image is tagged with it. One string, one release.
 on:
   workflow_dispatch:
     inputs:
@@ -27,7 +27,7 @@ on:
 
 jobs:
   ct:
-    runs-on: learnerXXXX # your lab runner: setup puts your learner number here
+    runs-on: ubuntu-latest # your lab runner — replace XXXX with your number
     env:
       # No external MLflow server in the lab — tracking lives in this SQLite file,
       # recreated fresh on the runner each run.
@@ -55,6 +55,14 @@ jobs:
 
       - name: Install requirements
         run: pip install -r requirements.txt
+
+      # THE DATA GATE (A3): validate the incoming batch before it can train anything.
+      # A1's gate stops a bad MODEL reaching users; this one stops a bad BATCH reaching
+      # training. It runs first on purpose — a non-zero exit fails the job, so every step
+      # below it is skipped and the bad data never produces a model, let alone promotes one.
+      # Swap the path to a faulty batch to watch it block the pipeline.
+      - name: Validate incoming data quality
+        run: python src/data_validation.py Data/smart_watch_telemetry.csv
 
       - name: Retrain the model
         run: python run_experiment.py

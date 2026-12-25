@@ -2,7 +2,7 @@ name: CD Workflow - Build and Push Serving Image
 
 # Continuous Delivery — the "delivery" half of CI/CD. This workflow is
 # PROVIDED for you (you don't author it): read it, then trigger it. It builds the model-
-# serving image ON THE RUNNER and pushes it to the Gitea container registry; on your lab VM
+# serving image ON THE RUNNER and pushes it to the Github container registry; on your lab VM
 # you then `podman pull` and run it (Activity A2). Building on the runner (not on your VM) is
 # how teams ship — and it keeps the rootless-podman build quirks off your plate.
 on:

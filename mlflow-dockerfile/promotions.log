@@ -8,3 +8,6 @@
 # under 0.05 is the absolute floor. Everything below this line was written by a CT run.
 2026-12-21T14:53:50Z  PROMOTED  v1  candidate_r2=0.2813  incumbent_r2=0.1924  margin=+0.0889  alias=staging  run=local
 2026-12-22T13:12:22Z  PROMOTED  v2  candidate_r2=0.2817  incumbent_r2=0.1924  margin=+0.0893  alias=staging  run=local
+2026-12-24T12:07:50Z  PROMOTED  v4  candidate_r2=0.2784  incumbent_r2=0.1924  margin=+0.0860  alias=staging  run=local
+2026-12-24T12:18:48Z  REFUSED   v5  candidate_r2=0.2813  incumbent_r2=0.2784  margin=+0.0030  alias=staging  run=local
+2026-12-25T11:51:02Z  REFUSED   v6  candidate_r2=0.2813  incumbent_r2=0.2784  margin=+0.0030  alias=staging  run=local
