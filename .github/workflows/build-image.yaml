@@ -2,7 +2,7 @@ name: CD Workflow - Build and Push Serving Image
 
 # Continuous Delivery — the "delivery" half of CI/CD. This workflow is
 # PROVIDED for you (you don't author it): read it, then trigger it. It builds the model-
-# serving image ON THE RUNNER and pushes it to the Github container registry; on your lab VM
+# serving image ON THE RUNNER and pushes it to GitHub Container Registry; on your lab VM
 # you then `podman pull` and run it (Activity A2). Building on the runner (not on your VM) is
 # how teams ship — and it keeps the rootless-podman build quirks off your plate.
 on:
@@ -28,6 +28,9 @@ on:
 jobs:
   build-and-push:
     runs-on: ubuntu-latest # your lab runner: setup puts your learner number here
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout repo
@@ -35,19 +38,12 @@ jobs:
 
       - name: Image reference
         id: img
-        # The container registry lives on the same host as Gitea itself — and that host differs
-        # per cohort instance (ct-gitea.labs.decoded.com, gitea.labs.decoded.com, ...), so read it
-        # from the runner instead of hardcoding it. GITHUB_SERVER_URL is what the runner was
-        # registered against, which is by definition the right one.
-        # Result: <registry>/<owner>/<repo>/aurawell-mood-regressor, lowercased (OCI names must be).
+        # GHCR image names use the lowercase owner and repository.
         run: |
-          reg="${GITHUB_SERVER_URL#*://}"
-          echo "reg=$reg" >> "$GITHUB_OUTPUT"
-          echo "ref=$(echo "$reg/$GITHUB_REPOSITORY/aurawell-mood-regressor" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "ref=$(echo "ghcr.io/$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to the registry
-        # Registry credentials are provisioned for you as secrets — you never mint tokens.
-        run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login "${{ steps.img.outputs.reg }}" -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
       - name: Set up a clean buildx builder
         # buildx's docker-container driver runs BuildKit inside a helper container. A builder
